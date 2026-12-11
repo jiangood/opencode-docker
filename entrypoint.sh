@@ -80,7 +80,14 @@ cd "${home}/workspace"
 
 echo "启动 OpenCode 共享服务 (foreground: serve --service, 监听 0.0.0.0:4096)"
 echo "宿主机访问需用 -p 映射端口（建议 -p 127.0.0.1:4096:4096），HTTP Basic 用户名固定 opencode"
-echo "服务密码: ${OPENCODE_PASSWORD}（来源: ${password_source}）"
+# 不在日志中回显密码：日志常被截图、转发或长期留存；密码始终可从下面的来源自行读取
+echo "服务密码: 未在日志中显示（来源: ${password_source}）"
+case "${password_source}" in
+    环境变量*)
+        echo "  如需确认，请查看你设置的 OPENCODE_PASSWORD / OPENCODE_SERVER_PASSWORD" ;;
+    *)
+        echo "  如需查看: cat ${password_file}" ;;
+esac
 echo "容器内 TUI / pair / api 会自动复用该服务（不再另起 49374 端口的后台实例）"
 echo "需要远程配对时进入容器手动执行: opencode pair --remote --yes"
 echo ""

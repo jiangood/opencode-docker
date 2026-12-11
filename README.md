@@ -35,13 +35,13 @@ docker run -d --name opencode --restart unless-stopped \
   registry.cn-hangzhou.aliyuncs.com/jiangood/opencode-docker:latest
 ```
 
-查看启动日志与服务密码
+查看启动日志
 
 ```bash
 docker logs -f opencode
 ```
 
-日志里会打印 `server listening on http://0.0.0.0:4096` 和 `服务密码: <密码>（来源: ...）`。
+日志里会打印监听地址 `http://0.0.0.0:4096` 和密码来源，但**不会回显服务密码本身**（避免日志被截图或转发时泄露）。密码按下面的规则获取。
 
 密码规则（按优先级）：
 
@@ -53,7 +53,7 @@ docker logs -f opencode
 
 连接服务
 
-- 浏览器打开 `http://127.0.0.1:4096`，HTTP Basic 认证，用户名固定 `opencode`，密码为启动日志或 `server-password` 文件里的值。
+- 浏览器打开 `http://127.0.0.1:4096`，HTTP Basic 认证，用户名固定 `opencode`，密码为你设置的 `OPENCODE_PASSWORD`，或 `server-password` 文件里的值（启动日志不再打印密码）。
 - CLI 客户端：`OPENCODE_PASSWORD="<密码>" opencode --server http://127.0.0.1:4096`。
 
 容器首次启动会自动在挂载目录下建好 `workspace`，无需手动创建；宿主目录不存在时 Docker 也会自动创建。

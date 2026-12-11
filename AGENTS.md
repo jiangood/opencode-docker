@@ -22,7 +22,7 @@
 6. **以 root 运行**：容器是 opencode 的专用环境（不是通用宿主机），直接 root 运行，宿主挂载目录无需属主对齐；`ENV HOME=/root` 让 root 的主目录指向挂载点，配置/会话/日志以及 `~/.gitconfig`、`~/.ssh`、`~/.config/gh` 等凭据全部走标准路径并落在挂载目录里。
 7. **中文字体必须真正生效**：`/etc/fonts/conf.d/99-zh-cn-noto.conf` 为 zh 显式优先 Noto Sans CJK SC，且构建时用 `fc-match sans-serif:lang=zh-cn` 断言匹配结果。改字体相关配置后保留/更新该断言。
 8. **默认前台共享服务模式**：entrypoint 用 `exec opencode serve --service --hostname 0.0.0.0 --port 4096` 前台运行，容器生命周期即服务生命周期；该进程同时注册为 OpenCode 的共享后台服务（`~/.local/state/opencode/service.json`），容器内的 TUI / `pair` / `api` 自动复用，不会再另起默认 49374 端口的实例。README 默认只映射到宿主 `127.0.0.1:4096`。
-   - 服务进程的地址和密码取自 `/root/.config/opencode/service.json`（不读 `OPENCODE_PASSWORD`），所以 entrypoint 启动前用 `opencode service set hostname/port/password` 显式同步，否则 `serve --service` 会退回 127.0.0.1:49374 并自行生成密码，导致端口映射失效、日志密码与实际不符。
+   - 服务进程的地址和密码取自 `/root/.config/opencode/service.json`（不读 `OPENCODE_PASSWORD`），所以 entrypoint 启动前用 `opencode service set hostname/port/password` 显式同步，否则 `serve --service` 会退回 127.0.0.1:49374 并自行生成密码，导致端口映射失效、客户端用预期密码连不上。
    - 密码优先取 `OPENCODE_PASSWORD`（兼容 `OPENCODE_SERVER_PASSWORD`）；未设置时 entrypoint 在 `/root/.config/opencode/server-password` 生成并复用随机密码（权限 600），保证重建容器后密码不变。`service.json` 每次启动由这三项设置改写（权限 600），不要当作用户可编辑的密码来源。
    - 启动时必须先删除遗留的运行时注册 `/root/.local/state/opencode/service.json`：`docker rm -f`/升级重建时服务没机会清理，文件里记录的 pid 常是旧容器的 `1`，在新容器里 `1` 就是 entrypoint 自己，会让 `opencode service set` 误判服务仍在运行并失败退出。该文件只是运行时注册，服务启动后会重建。
 9. **远程配对不是默认行为**：需要 OpenTunnel 时由用户在容器内手动执行 `opencode pair --remote --yes`，配对连的就是上面这个共享服务实例（同一份会话数据，不再另起进程），不要在 entrypoint 里改回启动即自动配对。注意 `opencode service set ...` 会停止正在运行的服务（即容器主进程），用户文档里要避免引导用户在运行中的容器内改服务配置。
@@ -37,7 +37,7 @@
 - **镜像构建只走 GitHub Actions，禁止本地 `docker build`**：改动推送后由 CI 构建推送，本地只做**运行验证**（从阿里云拉取镜像后 `docker run` + 下面的检查项）。
 - **运行验证**（容器起来后）：
   ```bash
-  docker logs -f opencode-remote                                  # 监听地址与随机密码
+  docker logs -f opencode-remote                                  # 监听地址（不打印密码）
   curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:4096/api/info  # 期望 401（服务在跑、需认证）
   docker exec opencode-remote opencode service status             # 期望 http://0.0.0.0:4096（共享服务已注册）
   docker exec opencode-remote opencode --version                  # OpenCode 版本
