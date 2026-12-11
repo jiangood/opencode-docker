@@ -1,6 +1,6 @@
 {
   "$schema": "https://opencode.ai/config.json",
   "instructions": [
-    "/data/.config/opencode/AGENTS.md"
+    "/root/.config/opencode/AGENTS.md"
   ]
 }

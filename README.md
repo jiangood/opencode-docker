@@ -6,29 +6,31 @@ OpenCode 2 的 Docker 封装，默认以 **共享服务模式**（前台 `openco
 
 | 分类 | 内容 |
 | --- | --- |
-| 运行时 | OpenCode 2、Node 22、Java 21 (Temurin)、Python 3、git、gh |
+| 运行时 | OpenCode 2、Node 22、Java 21 (Temurin)、Python 3、git、gh、glab |
 | 构建工具 | Maven 3.9、`build-essential`/`cmake`/`pkg-config`/`libssl-dev`、`python3-pip`/`python3-venv` |
 | 常用工具 | ripgrep、jq、curl、wget、ssh、unzip/zip/xz、file、vim/nano、tmux、lsof/strace |
 | 其他 | Noto CJK/Emoji 中文字体、[ui-ux-pro-max](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) 技能 |
 
 ## 快速开始
 
-容器以 root 运行，`/data` 为唯一挂载点（代码、配置、凭据、会话数据均在其中），服务以 `opencode serve --service` 前台监听容器内 `0.0.0.0:4096`，并把自己注册为 OpenCode 的共享服务（注册信息在 `/data/.local/state/opencode/service.json`）。
+容器以 root 运行，`/root` 为唯一挂载点（`$HOME`，代码、配置、凭据、会话数据均在其中），服务以 `opencode serve --service` 前台监听容器内 `0.0.0.0:4096`，并把自己注册为 OpenCode 的共享服务（注册信息在 `/root/.local/state/opencode/service.json`）。git/gh/ssh/npm 等工具直接使用标准主目录路径（`~/.gitconfig`、`~/.config/gh/`、`~/.ssh/` 等），把凭据放进挂载目录即可生效。
 
 ```bash
 docker run -d --name opencode --restart unless-stopped \
-  -v /home/opencode-docker-data:/data \
+  -v /home/opencode-docker-data:/root \
   -p 127.0.0.1:4096:4096 \
   ghcr.io/jiangood/opencode-docker:latest
 ```
 
 `-p 127.0.0.1:4096:4096` 只允许本机访问服务；需要局域网其他机器直连时改成 `-p 4096:4096`（注意防火墙与密码）。
 
+> 从旧版本升级：挂载点已由 `/data` 改为 `/root`，宿主目录内的布局不变，把 `-v <宿主目录>:/data` 改成 `-v <宿主目录>:/root` 后重建容器即可。
+
 国内镜像
 
 ```bash
 docker run -d --name opencode --restart unless-stopped \
-  -v /home/opencode-docker-data:/data \
+  -v /home/opencode-docker-data:/root \
   -p 127.0.0.1:4096:4096 \
   registry.cn-hangzhou.aliyuncs.com/jiangood/opencode-docker:latest
 ```
@@ -64,9 +66,14 @@ docker logs -f opencode
 ├── .config/opencode/          # OpenCode 配置、技能与服务密码（server-password）
 ├── .local/share/opencode/     # 会话、数据库、日志
 ├── .config/gh/hosts.yml       # 可选：gh 凭据
+├── .config/glab-cli/          # 可选：glab 配置与凭据
 ├── .gitconfig                 # 可选：git 身份
-└── .git-credentials           # 可选：git 凭据
+├── .git-credentials           # 可选：git 凭据
+├── .ssh/                      # 可选：SSH 私钥 / known_hosts
+└── .npmrc                     # 可选：npm 源与 token
 ```
+
+> 这些路径就是容器的标准主目录路径（`$HOME=/root`），无需额外设置。
 
 > 阿里云拉取：`registry.cn-hangzhou.aliyuncs.com/jiangood/opencode-docker:latest`（私有仓库需先 `docker login`）。
 
@@ -89,13 +96,17 @@ opencode pair --remote --yes
 
 ### 凭据
 
-- **gh/git 凭据（可选）**：按需复制 `~/.config/gh/hosts.yml`、`~/.gitconfig`、`~/.git-credentials` 到挂载目录；或运行时传入 `-e GH_TOKEN="$(gh auth token)"`。
+- **gh/git/ssh 凭据（可选）**：把 `hosts.yml`、`.gitconfig`、`.git-credentials`、`.ssh/`、`.npmrc` 等放到挂载目录（容器内即 `/root`）即可，工具会按标准路径读取；也可以运行时传入 `-e GH_TOKEN="$(gh auth token)"`。
+- **GitLab 凭据（可选）**：`glab auth login` 会把配置写到 `~/.config/glab-cli/config.yml`（容器内 `/root/.config/glab-cli/`），持久化在挂载目录里；已有配置直接复制进去即可。
+- **不要直接写挂载宿主机真实的 `/root`**：容器会改动其中的配置（如 `.config/opencode/`），且会暴露宿主机 root 的全部凭据。推荐挂载一个专用目录到 `/root`；确实要复用宿主机凭据时，只读挂载具体文件/目录，例如 `-v /root/.ssh:/root/.ssh:ro -v /root/.gitconfig:/root/.gitconfig:ro`。
 
 ## 常用命令
 
 ```bash
 docker exec -it opencode bash
 docker exec opencode opencode --version
+docker exec opencode gh --version
+docker exec opencode glab version
 docker exec opencode curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:4096/api/info   # 401 表示服务在跑（需密码）
 docker exec opencode mvn -v | head -2
 docker exec opencode fc-match sans-serif:lang=zh-cn

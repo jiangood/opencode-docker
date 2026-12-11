@@ -4,21 +4,23 @@ FROM node:22-bookworm-slim
 
 ARG TARGETARCH=amd64
 ARG UIPRO_VERSION=latest
+ARG GLAB_VERSION=latest
 
 ENV DEBIAN_FRONTEND=noninteractive \
     LANG=C.UTF-8 \
     LC_ALL=C.UTF-8 \
-    HOME=/data \
+    HOME=/root \
     JAVA_HOME=/opt/java \
     MAVEN_HOME=/opt/maven \
     PATH=/opt/java/bin:/opt/maven/bin:/usr/local/bin:$PATH
 
 # 以 root 运行（容器是 opencode 的专用环境，宿主挂载目录无需属主对齐），
-# HOME 指向挂载点，配置/会话/日志全部落在挂载目录里
-# /data 是容器唯一挂载点（可被宿主目录整体覆盖），
+# HOME=/root 是挂载点，配置/会话/日志全部落在挂载目录里；
+# git/gh/ssh/npm 等工具也直接使用标准主目录凭据路径（~/.gitconfig、~/.ssh、~/.config/gh 等）
+# /root 是容器唯一挂载点（可被宿主目录整体覆盖），
 # 因此 opencode 二进制与内置默认内容都放在主目录之外（/usr/local/bin、/opt/opencode），
 # 由 entrypoint 启动时合并进主目录：只补缺失，不覆盖用户文件
-WORKDIR /data
+WORKDIR /root
 
 # 基础工具链 + Python(技能脚本/包管理) + 编译与常用开发工具 + 中文字体(fontconfig 体系)
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -65,6 +67,27 @@ RUN set -eux; \
     apt-get install -y --no-install-recommends gh; \
     rm -rf /var/lib/apt/lists/*; \
     gh --version
+
+# GitLab CLI (glab)：官方发布包（仅 amd64），下载后先校验 SHA256 再安装到 /usr/local/bin
+RUN set -eux; \
+    case "${TARGETARCH}" in \
+        amd64) glarch=amd64 ;; \
+        *) echo "unsupported arch: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    ver="${GLAB_VERSION}"; \
+    if [ "${ver}" = "latest" ]; then \
+        ver="$(curl -fsSL 'https://gitlab.com/api/v4/projects/gitlab-org%2Fcli/releases?per_page=1' | jq -r '.[0].tag_name')"; \
+    fi; \
+    ver="${ver#v}"; \
+    base="https://gitlab.com/gitlab-org/cli/-/releases/v${ver}/downloads"; \
+    curl -fsSL "${base}/glab_${ver}_linux_${glarch}.tar.gz" -o "/tmp/glab_${ver}_linux_${glarch}.tar.gz"; \
+    curl -fsSL "${base}/checksums.txt" -o /tmp/glab-checksums.txt; \
+    (cd /tmp && grep " glab_${ver}_linux_${glarch}.tar.gz$" glab-checksums.txt | sha256sum -c -); \
+    mkdir -p /tmp/glab-extract; \
+    tar -xzf "/tmp/glab_${ver}_linux_${glarch}.tar.gz" -C /tmp/glab-extract; \
+    install -m 755 /tmp/glab-extract/bin/glab /usr/local/bin/glab; \
+    rm -rf /tmp/glab-extract "/tmp/glab_${ver}_linux_${glarch}.tar.gz" /tmp/glab-checksums.txt; \
+    glab version
 
 # 中文字体必须真正生效：给简体中文显式优先 Noto Sans CJK SC，并断言匹配结果
 # （echo 逐行写文件：Dockerfile 经典 parser 不支持 RUN 内的 shell heredoc，CI 的 buildx 支持，统一用兼容写法）
@@ -121,22 +144,22 @@ RUN set -eux; \
 RUN set -eux; \
     curl -fsSL https://opencode.ai/v2/install -o /tmp/v2-install.sh; \
     env SHELL=/bin/bash bash /tmp/v2-install.sh --no-modify-path; \
-    install -m 755 /data/.opencode/bin/opencode /usr/local/bin/opencode; \
-    rm -rf /data/.opencode /tmp/v2-install.sh; \
+    install -m 755 /root/.opencode/bin/opencode /usr/local/bin/opencode; \
+    rm -rf /root/.opencode /tmp/v2-install.sh; \
     opencode --version
 
 # ui-ux-pro-max 技能：从上游 CLI 构建安装（不依赖本机文件），
 # 存 /opt/opencode/skills（主目录之外），由 entrypoint 启动时合并进主目录
 RUN set -eux; \
-    cd /data; \
+    cd /root; \
     env NPM_CONFIG_CACHE=/tmp/npmcache \
         npx -y "ui-ux-pro-max-cli@${UIPRO_VERSION}" init --ai opencode; \
-    src="$(find /data -maxdepth 5 -type d -name ui-ux-pro-max | head -n1)"; \
+    src="$(find /root -maxdepth 5 -type d -name ui-ux-pro-max | head -n1)"; \
     test -n "${src}"; \
     install -d -m 755 /opt/opencode/skills; \
     cp -a "${src}" /opt/opencode/skills/ui-ux-pro-max; \
     # 只清理 init 写进主目录的产物，不动其他内容
-    rm -rf /data/.opencode /data/.agents /data/.npm /tmp/npmcache; \
+    rm -rf /root/.opencode /root/.agents /root/.npm /tmp/npmcache; \
     test -f /opt/opencode/skills/ui-ux-pro-max/SKILL.md
 
 # 默认配置：存 /opt/opencode/defaults，由 entrypoint 缺时才合并进主目录
@@ -145,7 +168,7 @@ COPY config/ /opt/opencode/defaults/
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod 755 /usr/local/bin/entrypoint.sh
 
-# 健康检查：只探端口存活（serve --service 是前台进程，密码持久化在 /data，不写进镜像）
+# 健康检查：只探端口存活（serve --service 是前台进程，密码持久化在 /root，不写进镜像）
 HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
     CMD bash -c 'exec 3<>/dev/tcp/127.0.0.1/4096'
 

@@ -17,16 +17,17 @@
 1. **镜像构建不依赖本机文件**：Dockerfile 里所有依赖都从上游安装（apt 官方源、npm 官方包、官方安装脚本、上游 CLI），不要 `COPY` 本机产物（`config/` 目录除外，它是镜像内置默认值）。
 2. **仅支持 amd64**：`TARGETARCH` 为 `amd64`。任何按架构选择下载物的逻辑（如 JDK 用 `x64`）遇到非 amd64 架构要显式报错退出。
 3. **OpenCode 2 必须走 `/v2/install` 安装**：默认安装脚本只装 OpenCode 1 且显式拒绝 2.x；远程配对（`opencode pair`/`service`/`api`）是 v2 命令。v2 安装脚本在 `set -u` 下无条件读 `$SHELL`，构建时必须显式传 `SHELL=/bin/bash`。装完把二进制移到 `/usr/local/bin/opencode`（主目录之外），不要依赖 `~/.opencode/bin`。
-4. **单一挂载点 `/data`**：容器主目录可被宿主目录**整体覆盖**，因此二进制（`/usr/local/bin/opencode`）与内置默认内容（`/opt/opencode/defaults/`、`/opt/opencode/skills/`）都必须在主目录之外，由 entrypoint 启动时合并进主目录——**只补缺失，不覆盖用户文件**。
-5. **WORKDIR 是挂载点本身（`/data`）**：宿主目录运行时整体覆盖主目录，WORKDIR 若落在深层路径（如 `.../workspace`）会被宿主目录挂载隐藏。工作区 `workspace/` 由 entrypoint 在主目录内自建。
-6. **以 root 运行**：容器是 opencode 的专用环境（不是通用宿主机），直接 root 运行，宿主挂载目录无需属主对齐；`ENV HOME=/data` 让 root 的主目录指向挂载点，配置/会话/日志全部落在挂载目录里。
+4. **单一挂载点 `/root`**：容器主目录可被宿主目录**整体覆盖**，因此二进制（`/usr/local/bin/opencode`）与内置默认内容（`/opt/opencode/defaults/`、`/opt/opencode/skills/`）都必须在主目录之外，由 entrypoint 启动时合并进主目录——**只补缺失，不覆盖用户文件**。挂载点选 `/root` 是为了让 git/gh/ssh/npm 等直接使用标准主目录凭据路径；README 引导用户挂**专用目录**，不要默认挂宿主机真实的 `/root`。
+5. **WORKDIR 是挂载点本身（`/root`）**：宿主目录运行时整体覆盖主目录，WORKDIR 若落在深层路径（如 `.../workspace`）会被宿主目录挂载隐藏。工作区 `workspace/` 由 entrypoint 在主目录内自建。
+6. **以 root 运行**：容器是 opencode 的专用环境（不是通用宿主机），直接 root 运行，宿主挂载目录无需属主对齐；`ENV HOME=/root` 让 root 的主目录指向挂载点，配置/会话/日志以及 `~/.gitconfig`、`~/.ssh`、`~/.config/gh` 等凭据全部走标准路径并落在挂载目录里。
 7. **中文字体必须真正生效**：`/etc/fonts/conf.d/99-zh-cn-noto.conf` 为 zh 显式优先 Noto Sans CJK SC，且构建时用 `fc-match sans-serif:lang=zh-cn` 断言匹配结果。改字体相关配置后保留/更新该断言。
 8. **默认前台共享服务模式**：entrypoint 用 `exec opencode serve --service --hostname 0.0.0.0 --port 4096` 前台运行，容器生命周期即服务生命周期；该进程同时注册为 OpenCode 的共享后台服务（`~/.local/state/opencode/service.json`），容器内的 TUI / `pair` / `api` 自动复用，不会再另起默认 49374 端口的实例。README 默认只映射到宿主 `127.0.0.1:4096`。
-   - 服务进程的地址和密码取自 `/data/.config/opencode/service.json`（不读 `OPENCODE_PASSWORD`），所以 entrypoint 启动前用 `opencode service set hostname/port/password` 显式同步，否则 `serve --service` 会退回 127.0.0.1:49374 并自行生成密码，导致端口映射失效、日志密码与实际不符。
-   - 密码优先取 `OPENCODE_PASSWORD`（兼容 `OPENCODE_SERVER_PASSWORD`）；未设置时 entrypoint 在 `/data/.config/opencode/server-password` 生成并复用随机密码（权限 600），保证重建容器后密码不变。`service.json` 每次启动由这三项设置改写（权限 600），不要当作用户可编辑的密码来源。
-   - 启动时必须先删除遗留的运行时注册 `/data/.local/state/opencode/service.json`：`docker rm -f`/升级重建时服务没机会清理，文件里记录的 pid 常是旧容器的 `1`，在新容器里 `1` 就是 entrypoint 自己，会让 `opencode service set` 误判服务仍在运行并失败退出。该文件只是运行时注册，服务启动后会重建。
+   - 服务进程的地址和密码取自 `/root/.config/opencode/service.json`（不读 `OPENCODE_PASSWORD`），所以 entrypoint 启动前用 `opencode service set hostname/port/password` 显式同步，否则 `serve --service` 会退回 127.0.0.1:49374 并自行生成密码，导致端口映射失效、日志密码与实际不符。
+   - 密码优先取 `OPENCODE_PASSWORD`（兼容 `OPENCODE_SERVER_PASSWORD`）；未设置时 entrypoint 在 `/root/.config/opencode/server-password` 生成并复用随机密码（权限 600），保证重建容器后密码不变。`service.json` 每次启动由这三项设置改写（权限 600），不要当作用户可编辑的密码来源。
+   - 启动时必须先删除遗留的运行时注册 `/root/.local/state/opencode/service.json`：`docker rm -f`/升级重建时服务没机会清理，文件里记录的 pid 常是旧容器的 `1`，在新容器里 `1` 就是 entrypoint 自己，会让 `opencode service set` 误判服务仍在运行并失败退出。该文件只是运行时注册，服务启动后会重建。
 9. **远程配对不是默认行为**：需要 OpenTunnel 时由用户在容器内手动执行 `opencode pair --remote --yes`，配对连的就是上面这个共享服务实例（同一份会话数据，不再另起进程），不要在 entrypoint 里改回启动即自动配对。注意 `opencode service set ...` 会停止正在运行的服务（即容器主进程），用户文档里要避免引导用户在运行中的容器内改服务配置。
 10. **镜像不内置浏览器**：Playwright/Chromium 已移除（体积太大），浏览器需求由 OpenCode 桌面版安装的浏览器插件承担，不要再往镜像里加。
+11. **GitHub/GitLab CLI 默认内置**：`gh` 走 GitHub 官方 apt 源；`glab` 从 GitLab 官方 releases 下载 amd64 tar.gz，并用同版本 `checksums.txt` 校验 SHA256 后安装到 `/usr/local/bin/glab`（`GLAB_VERSION=latest` 时构建期解析最新 tag，也可用 build-arg 固定版本）。两者都必须在主目录之外，非 amd64 显式报错退出。
 
 ## 工作流
 
@@ -40,6 +41,8 @@
   curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:4096/api/info  # 期望 401（服务在跑、需认证）
   docker exec opencode-remote opencode service status             # 期望 http://0.0.0.0:4096（共享服务已注册）
   docker exec opencode-remote opencode --version                  # OpenCode 版本
+  docker exec opencode-remote gh --version                        # GitHub CLI
+  docker exec opencode-remote glab version                        # GitLab CLI
   docker exec opencode-remote mvn -v | head -2                    # Maven
   docker exec opencode-remote fc-match sans-serif:lang=zh-cn     # 中文字体
   ./scripts/pair.sh                                               # 可选：手动生成配对链接（一次性、5 分钟有效）

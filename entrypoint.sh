@@ -3,13 +3,13 @@
 # 进程本身就是 OpenCode 的共享后台服务：容器内的 TUI / pair / api 会自动复用它，
 # 不会再另起一个默认监听 127.0.0.1:49374 的后台实例（避免两个实例共用同一数据库）
 # 服务监听容器内 0.0.0.0:4096，由宿主用 -p 映射访问；密码优先取 OPENCODE_PASSWORD，
-# 否则在挂载目录持久化随机密码（/data/.config/opencode/server-password），重建容器不变
+# 否则在挂载目录持久化随机密码（/root/.config/opencode/server-password），重建容器不变
 # 需要 OpenTunnel 远程配对时属可选操作：进入容器手动执行 opencode pair --remote --yes
-# /data 是唯一挂载点（可被宿主目录整体覆盖），因此二进制(/usr/local/bin/opencode)
+# /root 是唯一挂载点（可被宿主目录整体覆盖），因此二进制(/usr/local/bin/opencode)
 # 与内置默认内容(/opt/opencode)都在主目录之外，启动时合并进主目录：只补缺失，不覆盖用户文件
 set -euo pipefail
 
-# 启动自检：opencode 必须在 /usr/local/bin（主目录之外，不会被 /data 挂载覆盖）。
+# 启动自检：opencode 必须在 /usr/local/bin（主目录之外，不会被 /root 挂载覆盖）。
 # 缺失说明镜像本身有问题（例如拉到了旧镜像），直接给出明确错误而不是反复重启刷 command not found。
 if ! command -v opencode >/dev/null 2>&1; then
     echo "错误: 镜像内缺少 opencode 二进制（预期 /usr/local/bin/opencode）。" >&2
@@ -17,7 +17,7 @@ if ! command -v opencode >/dev/null 2>&1; then
     exit 1
 fi
 
-home=/data
+home=/root
 
 # 合并镜像内置默认内容（配置 + 技能 + 容器说明），用户目录里已有的文件一律不动
 install -d -m 700 "${home}/.config/opencode"
