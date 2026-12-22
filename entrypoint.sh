@@ -107,7 +107,7 @@ if [ "${WEBDAV_ENABLED:-1}" != "0" ]; then
 fi
 
 echo "启动 OpenCode 共享服务 (foreground: serve --service, 监听 0.0.0.0:4096)"
-echo "宿主机访问需用 -p 映射端口（建议 -p 127.0.0.1:4096:4096），HTTP Basic 用户名固定 opencode"
+echo "宿主机访问需用 -p 映射端口（如 -p 4096:4096），HTTP Basic 用户名固定 opencode"
 # 不在日志中回显密码：日志常被截图、转发或长期留存；密码始终可从下面的来源自行读取
 echo "服务密码: 未在日志中显示（来源: ${password_source}）"
 case "${password_source}" in

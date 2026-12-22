@@ -21,7 +21,7 @@
 5. **WORKDIR 是挂载点本身（`/root`）**：宿主目录运行时整体覆盖主目录，WORKDIR 若落在深层路径（如 `.../workspace`）会被宿主目录挂载隐藏。工作区 `workspace/` 由 entrypoint 在主目录内自建。
 6. **以 root 运行**：容器是 opencode 的专用环境（不是通用宿主机），直接 root 运行，宿主挂载目录无需属主对齐；`ENV HOME=/root` 让 root 的主目录指向挂载点，配置/会话/日志以及 `~/.gitconfig`、`~/.ssh`、`~/.config/gh` 等凭据全部走标准路径并落在挂载目录里。
 7. **中文字体必须真正生效**：`/etc/fonts/conf.d/99-zh-cn-noto.conf` 为 zh 显式优先 Noto Sans CJK SC，且构建时用 `fc-match sans-serif:lang=zh-cn` 断言匹配结果。改字体相关配置后保留/更新该断言。
-8. **默认前台共享服务模式**：entrypoint 用 `exec opencode serve --service --hostname 0.0.0.0 --port 4096` 前台运行，容器生命周期即服务生命周期；该进程同时注册为 OpenCode 的共享后台服务（`~/.local/state/opencode/service.json`），容器内的 TUI / `pair` / `api` 自动复用，不会再另起默认 49374 端口的实例。README 默认只映射到宿主 `127.0.0.1:4096`。
+8. **默认前台共享服务模式**：entrypoint 用 `exec opencode serve --service --hostname 0.0.0.0 --port 4096` 前台运行，容器生命周期即服务生命周期；该进程同时注册为 OpenCode 的共享后台服务（`~/.local/state/opencode/service.json`），容器内的 TUI / `pair` / `api` 自动复用，不会再另起默认 49374 端口的实例。README 示例直接映射 `-p 4096:4096 -p 4097:4097` 到宿主所有网卡。
    - 服务进程的地址和密码取自 `/root/.config/opencode/service.json`（不读 `OPENCODE_PASSWORD`），所以 entrypoint 启动前用 `opencode service set hostname/port/password` 显式同步，否则 `serve --service` 会退回 127.0.0.1:49374 并自行生成密码，导致端口映射失效、客户端用预期密码连不上。
    - 密码优先取 `OPENCODE_PASSWORD`（兼容 `OPENCODE_SERVER_PASSWORD`）；未设置时 entrypoint 在 `/root/.config/opencode/server-password` 生成并复用随机密码（权限 600），保证重建容器后密码不变。`service.json` 每次启动由这三项设置改写（权限 600），不要当作用户可编辑的密码来源。
    - 启动时必须先删除遗留的运行时注册 `/root/.local/state/opencode/service.json`：`docker rm -f`/升级重建时服务没机会清理，文件里记录的 pid 常是旧容器的 `1`，在新容器里 `1` 就是 entrypoint 自己，会让 `opencode service set` 误判服务仍在运行并失败退出。该文件只是运行时注册，服务启动后会重建。

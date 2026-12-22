@@ -18,12 +18,12 @@ OpenCode 2 的 Docker 封装，默认以 **共享服务模式**（前台 `openco
 ```bash
 docker run -d --name opencode --restart unless-stopped \
   -v /home/opencode-docker-data:/root \
-  -p 127.0.0.1:4096:4096 \
-  -p 127.0.0.1:4097:4097 \
+  -p 4096:4096 \
+  -p 4097:4097 \
   ghcr.io/jiangood/opencode-docker:latest
 ```
 
-`-p 127.0.0.1:4096:4096` 只允许本机访问 OpenCode 服务，`-p 127.0.0.1:4097:4097` 对应 WebDAV；需要局域网其他机器直连时改成 `-p 4096:4096 -p 4097:4097`（注意防火墙与密码）。不需要 WebDAV 时可去掉 4097 映射，或加 `-e WEBDAV_ENABLED=0` 关闭该服务。
+`-p 4096:4096` 映射 OpenCode 服务，`-p 4097:4097` 对应 WebDAV，均监听宿主所有网卡（注意防火墙与密码）。不需要 WebDAV 时可去掉 4097 映射，或加 `-e WEBDAV_ENABLED=0` 关闭该服务。
 
 > 从旧版本升级：挂载点已由 `/data` 改为 `/root`，宿主目录内的布局不变，把 `-v <宿主目录>:/data` 改成 `-v <宿主目录>:/root` 后重建容器即可。
 
@@ -32,8 +32,8 @@ docker run -d --name opencode --restart unless-stopped \
 ```bash
 docker run -d --name opencode --restart unless-stopped \
   -v /home/opencode-docker-data:/root \
-  -p 127.0.0.1:4096:4096 \
-  -p 127.0.0.1:4097:4097 \
+  -p 4096:4096 \
+  -p 4097:4097 \
   registry.cn-hangzhou.aliyuncs.com/jiangood/opencode-docker:latest
 ```
 
@@ -148,7 +148,7 @@ docker stop opencode
 
 ## 安全提示
 
-- 默认端口映射建议只绑 `127.0.0.1`；用 `-p 4096:4096` 会暴露到所有网卡，请配合防火墙，必要时改用 SSH 隧道或 TLS 反向代理。
+- 示例中 `-p 4096:4096`、`-p 4097:4097` 会暴露到宿主所有网卡，请配合防火墙，必要时改用 SSH 隧道或 TLS 反向代理。
 - 服务本身已有密码保护：优先 `OPENCODE_PASSWORD`，否则使用挂载目录里持久化的随机密码。但 HTTP Basic 在明文 HTTP 下可被嗅探，公网暴露不要只依赖密码。
 - WebDAV 同样使用 HTTP Basic 明文认证，默认仅共享 `workspace`；公网访问请放在 TLS 反向代理之后，并建议用 `WEBDAV_PASSWORD` 单独设置不同于 OpenCode 服务的密码。
 - 远程配对流量端到端加密，但服务会暴露到公网；配对链接勿泄露。
