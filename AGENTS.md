@@ -1,12 +1,12 @@
 # AGENTS.md
 
-本仓库是 OpenCode 2 的 Docker 封装：默认以**共享服务模式**（前台 `opencode serve --service`）运行，宿主通过 `-p` 映射 `4096` 端口访问；这个前台进程同时是 OpenCode 的共享后台服务，容器内 TUI / `pair` / `api` 直接复用，不会再另起实例。OpenTunnel 远程配对是**可选的手动操作**（进容器执行 `opencode pair --remote`）。镜像由 GitHub Actions 构建推送到 GHCR，本机只负责 `pull` 和运行。
+本仓库是 OpenCode 2 的 Docker 封装：默认以**共享服务模式**（前台 `opencode serve --service`）运行，宿主通过 `-p` 映射 `4096` 端口访问；这个前台进程同时是 OpenCode 的共享后台服务，容器内 TUI / `pair` / `api` 直接复用，不会再另起实例。同时内置 rclone WebDAV 服务（容器内 `0.0.0.0:4097`，默认共享 `/root/workspace`）。OpenTunnel 远程配对是**可选的手动操作**（进容器执行 `opencode pair --remote`）。镜像由 GitHub Actions 构建推送到 GHCR，本机只负责 `pull` 和运行。
 
 ## 项目结构
 
 ```
 ├── Dockerfile              # 全部依赖从上游构建（含中文字体、ui-ux-pro-max、开发工具链）
-├── entrypoint.sh           # 合并内置默认 → 前台启动 opencode serve --service（0.0.0.0:4096）
+├── entrypoint.sh           # 合并内置默认 → 后台启动 rclone WebDAV（0.0.0.0:4097）→ 前台启动 opencode serve --service（0.0.0.0:4096）
 ├── config/
 │   └── opencode.json       # 默认配置（构建期存 /opt/opencode/defaults，启动时合并进主目录）
 └── scripts/pair.sh         # 按需生成远程配对链接（手动、非默认）
@@ -28,6 +28,7 @@
 9. **远程配对不是默认行为**：需要 OpenTunnel 时由用户在容器内手动执行 `opencode pair --remote --yes`，配对连的就是上面这个共享服务实例（同一份会话数据，不再另起进程），不要在 entrypoint 里改回启动即自动配对。注意 `opencode service set ...` 会停止正在运行的服务（即容器主进程），用户文档里要避免引导用户在运行中的容器内改服务配置。
 10. **镜像不内置浏览器**：Playwright/Chromium 已移除（体积太大），浏览器需求由 OpenCode 桌面版安装的浏览器插件承担，不要再往镜像里加。
 11. **GitHub/GitLab CLI 默认内置**：`gh` 走 GitHub 官方 apt 源；`glab` 从 GitLab 官方 releases 下载 amd64 tar.gz，并用同版本 `checksums.txt` 校验 SHA256 后安装到 `/usr/local/bin/glab`（`GLAB_VERSION=latest` 时构建期解析最新 tag，也可用 build-arg 固定版本）。两者都必须在主目录之外，非 amd64 显式报错退出。
+12. **WebDAV 默认开启但只共享工作区**：`rclone` 通过 apt 安装，entrypoint 在 `exec opencode` 之前用 `rclone serve webdav` 后台启动，监听 `0.0.0.0:4097`，默认目录 `/root/workspace`（不要默认改成 `/root`，避免暴露 `.ssh`、`.config/gh` 等凭据目录）。密码优先 `WEBDAV_PASSWORD`，否则复用 `OPENCODE_PASSWORD`；支持 `WEBDAV_ENABLED=0` 关闭、`WEBDAV_PORT`/`WEBDAV_ROOT`/`WEBDAV_USER` 覆盖。日志同样不打印密码。
 
 ## 工作流
 
@@ -43,6 +44,8 @@
   docker exec opencode-remote opencode --version                  # OpenCode 版本
   docker exec opencode-remote gh --version                        # GitHub CLI
   docker exec opencode-remote glab version                        # GitLab CLI
+  docker exec opencode-remote rclone version                      # WebDAV 服务端
+  curl -s -o /dev/null -w '%{http_code}\n' -X PROPFIND http://127.0.0.1:4097/  # 期望 401（WebDAV 在跑、需认证）
   docker exec opencode-remote mvn -v | head -2                    # Maven
   docker exec opencode-remote fc-match sans-serif:lang=zh-cn     # 中文字体
   ./scripts/pair.sh                                               # 可选：手动生成配对链接（一次性、5 分钟有效）

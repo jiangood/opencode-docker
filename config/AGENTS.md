@@ -15,10 +15,11 @@
 - 以 **root** 身份运行（`HOME=/root`），因此主目录就是 `/root`，git/gh/ssh/npm 等工具使用标准凭据路径。
 - 默认进程是前台 `opencode serve`（`0.0.0.0:4096`）。密码优先取 `OPENCODE_PASSWORD`；未设置时使用挂载目录里持久化的随机密码 `.config/opencode/server-password`（重建容器不变）。启动日志不打印密码，需要时直接读取该文件或查看环境变量。
 - 二进制与内置默认资源位于主目录之外，不会被挂载覆盖：`opencode` 在 `/usr/local/bin/opencode`，内置默认配置与技能在 `/opt/opencode/`（启动时按需合并进主目录）。
+- 后台同时运行 rclone WebDAV 服务：默认监听 `0.0.0.0:4097`，共享 `/root/workspace`，用户名 `opencode`，密码优先 `WEBDAV_PASSWORD` 否则复用 OpenCode 服务密码；可用 `WEBDAV_ENABLED=0` 关闭，`WEBDAV_PORT`/`WEBDAV_ROOT`/`WEBDAV_USER` 覆盖。
 
 ## 内置工具链（镜像提供）
 
-- 运行时：Node.js 22、Java 21 (Temurin)、Python 3、`git`、`gh`（GitHub CLI）、`glab`（GitLab CLI）
+- 运行时：Node.js 22、Java 21 (Temurin)、Python 3、`git`、`gh`（GitHub CLI）、`glab`（GitLab CLI）、`rclone`（WebDAV）
 - 构建与语言工具：Maven、`build-essential`/`cmake`/`pkg-config`/`libssl-dev`、`python3-pip`/`python3-venv`
 - 常用工具：`ripgrep`、`jq`、`curl`、`wget`、`ssh`、`unzip`/`zip`/`xz-utils`、`file`、`vim`/`nano`、`tmux`、`lsof`/`strace` 等
 - 中文字体：Noto Sans CJK SC / Noto Color Emoji

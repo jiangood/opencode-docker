@@ -78,6 +78,34 @@ fi
 install -d "${home}/workspace"
 cd "${home}/workspace"
 
+# WebDAV（rclone）：默认共享 /root/workspace，监听 0.0.0.0:4097，
+# 用户 opencode，密码优先 WEBDAV_PASSWORD，否则复用 OpenCode 服务密码；
+# 默认不共享整个 /root（避免把 .ssh/.config/gh 等凭据目录一并暴露），
+# 可用 WEBDAV_ENABLED=0 关闭。
+if [ "${WEBDAV_ENABLED:-1}" != "0" ]; then
+    if ! command -v rclone >/dev/null 2>&1; then
+        echo "错误: 镜像内缺少 rclone（需要 WebDAV 支持）。" >&2
+        exit 1
+    fi
+    webdav_port="${WEBDAV_PORT:-4097}"
+    webdav_root="${WEBDAV_ROOT:-${home}/workspace}"
+    webdav_user="${WEBDAV_USER:-opencode}"
+    if [ -n "${WEBDAV_PASSWORD:-}" ]; then
+        webdav_password="${WEBDAV_PASSWORD}"
+        webdav_password_source="环境变量 WEBDAV_PASSWORD"
+    else
+        webdav_password="${OPENCODE_PASSWORD}"
+        webdav_password_source="复用 OpenCode 服务密码"
+    fi
+    install -d "${webdav_root}"
+    echo "启动 WebDAV 服务 (rclone, 监听 0.0.0.0:${webdav_port}, 目录: ${webdav_root}, 用户: ${webdav_user})"
+    echo "WebDAV 密码: 未在日志中显示（来源: ${webdav_password_source}）"
+    rclone serve webdav "${webdav_root}" \
+        --addr "0.0.0.0:${webdav_port}" \
+        --user "${webdav_user}" \
+        --pass "${webdav_password}" &
+fi
+
 echo "启动 OpenCode 共享服务 (foreground: serve --service, 监听 0.0.0.0:4096)"
 echo "宿主机访问需用 -p 映射端口（建议 -p 127.0.0.1:4096:4096），HTTP Basic 用户名固定 opencode"
 # 不在日志中回显密码：日志常被截图、转发或长期留存；密码始终可从下面的来源自行读取

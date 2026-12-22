@@ -1,6 +1,6 @@
 # opencode-docker
 
-OpenCode 2 的 Docker 封装，默认以 **共享服务模式**（前台 `opencode serve --service`）运行：这个前台进程本身就是 OpenCode 的共享后台服务，容器内的 TUI / `opencode pair` / `opencode api` 会自动复用它；宿主通过 `-p` 映射 `4096` 端口访问；需要外网时再进入容器手动开启 OpenTunnel 配对（端到端加密）。镜像由 GitHub Actions 构建并推送，本机只需拉取运行。
+OpenCode 2 的 Docker 封装，默认以 **共享服务模式**（前台 `opencode serve --service`）运行：这个前台进程本身就是 OpenCode 的共享后台服务，容器内的 TUI / `opencode pair` / `opencode api` 会自动复用它；宿主通过 `-p` 映射 `4096` 端口访问；需要外网时再进入容器手动开启 OpenTunnel 配对（端到端加密）。镜像还内置 rclone WebDAV 服务（容器内 `4097`，默认共享 `workspace`），方便文件管理器和移动端直接读写工作区。镜像由 GitHub Actions 构建并推送，本机只需拉取运行。
 
 ## 内置能力
 
@@ -9,7 +9,7 @@ OpenCode 2 的 Docker 封装，默认以 **共享服务模式**（前台 `openco
 | 运行时 | OpenCode 2、Node 22、Java 21 (Temurin)、Python 3、git、gh、glab |
 | 构建工具 | Maven 3.9、`build-essential`/`cmake`/`pkg-config`/`libssl-dev`、`python3-pip`/`python3-venv` |
 | 常用工具 | ripgrep、jq、curl、wget、ssh、unzip/zip/xz、file、vim/nano、tmux、lsof/strace |
-| 其他 | Noto CJK/Emoji 中文字体、[ui-ux-pro-max](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) 技能 |
+| 其他 | rclone WebDAV（`0.0.0.0:4097`，默认共享 `workspace`）、Noto CJK/Emoji 中文字体、[ui-ux-pro-max](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) 技能 |
 
 ## 快速开始
 
@@ -19,10 +19,11 @@ OpenCode 2 的 Docker 封装，默认以 **共享服务模式**（前台 `openco
 docker run -d --name opencode --restart unless-stopped \
   -v /home/opencode-docker-data:/root \
   -p 127.0.0.1:4096:4096 \
+  -p 127.0.0.1:4097:4097 \
   ghcr.io/jiangood/opencode-docker:latest
 ```
 
-`-p 127.0.0.1:4096:4096` 只允许本机访问服务；需要局域网其他机器直连时改成 `-p 4096:4096`（注意防火墙与密码）。
+`-p 127.0.0.1:4096:4096` 只允许本机访问 OpenCode 服务，`-p 127.0.0.1:4097:4097` 对应 WebDAV；需要局域网其他机器直连时改成 `-p 4096:4096 -p 4097:4097`（注意防火墙与密码）。不需要 WebDAV 时可去掉 4097 映射，或加 `-e WEBDAV_ENABLED=0` 关闭该服务。
 
 > 从旧版本升级：挂载点已由 `/data` 改为 `/root`，宿主目录内的布局不变，把 `-v <宿主目录>:/data` 改成 `-v <宿主目录>:/root` 后重建容器即可。
 
@@ -32,6 +33,7 @@ docker run -d --name opencode --restart unless-stopped \
 docker run -d --name opencode --restart unless-stopped \
   -v /home/opencode-docker-data:/root \
   -p 127.0.0.1:4096:4096 \
+  -p 127.0.0.1:4097:4097 \
   registry.cn-hangzhou.aliyuncs.com/jiangood/opencode-docker:latest
 ```
 
@@ -57,6 +59,28 @@ docker logs -f opencode
 - CLI 客户端：`OPENCODE_PASSWORD="<密码>" opencode --server http://127.0.0.1:4096`。
 
 容器首次启动会自动在挂载目录下建好 `workspace`，无需手动创建；宿主目录不存在时 Docker 也会自动创建。
+
+### WebDAV（rclone，默认开启）
+
+容器启动时会在后台拉起 rclone WebDAV 服务，默认配置：
+
+| 项目 | 默认值 | 环境变量 |
+| --- | --- | --- |
+| 监听地址 | `0.0.0.0:4097` | `WEBDAV_PORT` |
+| 共享目录 | `/root/workspace` | `WEBDAV_ROOT` |
+| 用户名 | `opencode` | `WEBDAV_USER` |
+| 密码 | 复用 `OPENCODE_PASSWORD`（未设置时为 `server-password` 文件里的值） | `WEBDAV_PASSWORD` |
+| 开关 | 启用 | `WEBDAV_ENABLED=0` 关闭 |
+
+- 客户端连接地址：`http://127.0.0.1:4097/`（HTTP Basic 认证，用户名 `opencode`，密码同上）。
+- 通过宿主端口映射后即可用支持 WebDAV 的文件管理器 / 移动端 App 挂载 `workspace` 读写文件。
+- 默认只共享 `/root/workspace`，不暴露整个 `/root`（`.ssh`、`.config/gh` 等凭据目录不会被共享）。确需共享整个主目录可加 `-e WEBDAV_ROOT=/root`，请自行评估凭据泄露风险。
+- 可用命令验证：
+
+```bash
+curl -u opencode:<密码> -X PROPFIND http://127.0.0.1:4097/ -H 'Depth: 1'   # 期望 207
+curl -u opencode:wrong -X PROPFIND http://127.0.0.1:4097/                   # 期望 401
+```
 
 挂载目录结构（缺失的默认配置/技能与 `workspace` 首次启动自动补齐，不覆盖已有文件）：
 
@@ -108,6 +132,8 @@ docker exec opencode opencode --version
 docker exec opencode gh --version
 docker exec opencode glab version
 docker exec opencode curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:4096/api/info   # 401 表示服务在跑（需密码）
+docker exec opencode rclone version
+docker exec opencode curl -s -o /dev/null -w '%{http_code}\n' -X PROPFIND http://127.0.0.1:4097/    # 401 表示 WebDAV 在跑（需认证）
 docker exec opencode mvn -v | head -2
 docker exec opencode fc-match sans-serif:lang=zh-cn
 docker stop opencode
@@ -124,5 +150,6 @@ docker stop opencode
 
 - 默认端口映射建议只绑 `127.0.0.1`；用 `-p 4096:4096` 会暴露到所有网卡，请配合防火墙，必要时改用 SSH 隧道或 TLS 反向代理。
 - 服务本身已有密码保护：优先 `OPENCODE_PASSWORD`，否则使用挂载目录里持久化的随机密码。但 HTTP Basic 在明文 HTTP 下可被嗅探，公网暴露不要只依赖密码。
+- WebDAV 同样使用 HTTP Basic 明文认证，默认仅共享 `workspace`；公网访问请放在 TLS 反向代理之后，并建议用 `WEBDAV_PASSWORD` 单独设置不同于 OpenCode 服务的密码。
 - 远程配对流量端到端加密，但服务会暴露到公网；配对链接勿泄露。
 - 仅挂载必要目录，勿挂载宿主敏感路径；`gh`/git 凭据建议使用最小权限 token。
