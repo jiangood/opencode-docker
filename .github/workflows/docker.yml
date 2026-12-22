@@ -12,7 +12,7 @@ permissions:
 
 env:
   ALIYUN_PASSWORD: ${{ secrets.ALIYUN_PASSWORD }}
-  # 关闭 buildx 默认 provenance attestation（attestation 是 OCI artifact，阿里云个人版仓库不支持，GHCR 支持）
+  # 关闭 attestation（阿里云个人版不支持 OCI artifact）
   BUILDX_NO_DEFAULT_ATTESTATIONS: "true"
 
 jobs:
@@ -29,7 +29,7 @@ jobs:
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
-          # 优先用 PAT；未配置时回退 GITHUB_TOKEN（本仓库 package 已由 CI 创建并关联，可直接推送）
+          # 优先 GHCR_PAT，未配置回退 GITHUB_TOKEN
           password: ${{ secrets.GHCR_PAT || secrets.GITHUB_TOKEN }}
 
       - name: Login to Aliyun ACR
@@ -48,8 +48,7 @@ jobs:
           tags: |
             type=raw,value=latest
 
-      # GHCR 与阿里云的标签必须一起推（多行 tags）。早期写法用第二次 echo 覆盖同名输出，
-      # 结果只推了阿里云，GHCR 的 latest 一直停在旧镜像上，需要两个标签都保留。
+      # GHCR 与阿里云标签同时推送，保留全部 tags
       - name: 计算镜像标签
         id: tags
         run: |
@@ -68,8 +67,7 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: .
-          # 不传 platforms：单平台 amd64 直接推 Docker schema2 manifest（阿里云个人版仓库不支持 OCI manifest）；
-          # amd64-only 由 Dockerfile 内的 TARGETARCH 断言保证
+          # 单平台 amd64，推 Docker schema2 manifest（阿里云不支持 OCI manifest）
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.tags.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
